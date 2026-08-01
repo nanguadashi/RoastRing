@@ -118,16 +118,10 @@ export default function Settings({ open, onClose }) {
             />
           </div>
 
-          {/* API Key 提示（已硬编码，不显示明文） */}
-          {API_CONFIG.key && API_CONFIG.key !== 'YOUR_API_KEY_HERE' ? (
-            <div className="text-sm text-green-700 bg-green-50 px-3 py-2 rounded">
-              API Key 已配置 ✓
-            </div>
-          ) : (
-            <div className="text-sm text-orange-600 bg-orange-50 px-3 py-2 rounded">
-              请在 src/config.js 中填入你的 API Key
-            </div>
-          )}
+          {/* API Key 提示：密钥由 Cloudflare 环境变量管理，不进入代码仓库 */}
+          <div className="text-sm text-gray-500 bg-gray-50 px-3 py-2 rounded">
+            API Key 由 Cloudflare 环境变量管理（不在代码中）
+          </div>
 
           {/* 选择 AI 角色（多选） */}
           <div>

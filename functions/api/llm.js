@@ -1,19 +1,33 @@
 // Cloudflare Pages Function：LLM API 代理
 // 解决浏览器跨域（CORS）限制——服务端转发到 DeepSeek / OpenAI 兼容 API
-
-// ============================================
-// 上线前修改此处 —— 与 src/config.js 保持一致
-// ============================================
-const API_ENDPOINT = 'https://api.deepseek.com';
-const API_KEY = 'sk-2a084f17b74a4ac1831b4ae405e7f373';
-const API_MODEL = 'deepseek-v4-flash';
+//
+// API Key / Endpoint / Model 通过 Cloudflare 环境变量注入：
+//   - API_KEY      （必填）你的 API Key
+//   - API_ENDPOINT （可选，默认 https://api.deepseek.com）
+//   - API_MODEL    （可选，默认 deepseek-v4-flash）
 
 export async function onRequest(context) {
-  const { request } = context;
+  const { request, env } = context;
 
   // 只允许 POST
   if (request.method !== 'POST') {
     return new Response('Method Not Allowed', { status: 405 });
+  }
+
+  // 从环境变量读取配置
+  const API_ENDPOINT = env.API_ENDPOINT || 'https://api.deepseek.com';
+  const API_KEY = env.API_KEY;
+  const API_MODEL = env.API_MODEL || 'deepseek-v4-flash';
+
+  // Key 未配置则拒绝对外转发
+  if (!API_KEY) {
+    return new Response(
+      JSON.stringify({ error: 'API Key 未配置，请在 Cloudflare Pages 设置环境变量 API_KEY' }),
+      {
+        status: 500,
+        headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }
+      }
+    );
   }
 
   try {

@@ -9,7 +9,6 @@ const SETTINGS_KEY = 'moments-simulator-settings';
 
 const DEFAULT_SETTINGS = {
   apiEndpoint: API_CONFIG.endpoint,
-  apiKey: API_CONFIG.key,
   model: API_CONFIG.model,
   enabledCharacterIds: CHARACTERS.map((c) => c.id), // 默认全选
   enableAIReply: true,
@@ -17,7 +16,7 @@ const DEFAULT_SETTINGS = {
 };
 
 // 从 localStorage 读取 settings 并与默认值合并
-// API 配置始终以 config.js 为准，其他字段可从 localStorage 覆盖
+// API endpoint / model 以 config.js 为准，其他字段可从 localStorage 覆盖
 function loadSettingsFromStorage() {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
