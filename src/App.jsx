@@ -5,7 +5,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useStore } from './store';
 import { triggerAIInteraction } from './services/aiEngine';
-import { isApiConfigured } from './services/llm';
 import Cover from './components/Cover';
 import Feed from './components/Feed';
 import Composer from './components/Composer';
@@ -26,8 +25,7 @@ export default function App() {
   // 上一次处理过的最新动态 id（用于去重，避免重复触发 AI 互动）
   const lastPostIdRef = useRef(null);
 
-  // 首次访问：API 已硬编码在 config.js，无需自动弹窗
-  // 用户仍可通过齿轮按钮手动打开设置
+  // 首次访问：无需额外操作，设置可通过齿轮按钮手动打开
 
   // 监听 posts 变化：用户新发布动态时滚到顶部 + 触发 AI 互动
   useEffect(() => {
@@ -44,15 +42,16 @@ export default function App() {
       // 发布后滚动到顶部
       scrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
 
-      // API 未配置时给出提示，不触发 AI 引擎
-      if (!isApiConfigured(settings)) {
-        showToast('请先配置 API 以启用 AI 互动');
-        return;
-      }
-
-      // 异步触发 AI 互动（不阻塞 UI，内部错误已静默处理）
-      triggerAIInteraction(latestPost, settings).catch((err) => {
-        console.error('AI 互动失败：', err);
+      // 异步触发 AI 互动，错误通过 onError 回调通知用户
+      triggerAIInteraction(latestPost, settings, (err) => {
+        const msg = err?.message || String(err);
+        if (msg.includes('API Key')) {
+          showToast('请在 Cloudflare 设置环境变量 API_KEY');
+        } else if (msg.includes('网络错误')) {
+          showToast('网络连接失败，请检查 API 配置');
+        } else {
+          showToast('AI 互动失败，请检查设置');
+        }
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

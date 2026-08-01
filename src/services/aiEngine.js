@@ -301,6 +301,11 @@ export async function triggerAIInteraction(post, settings, onError) {
   // 按延迟时间升序排列，依次触发（多角色错开，避免同时打 API）
   tasks.sort((a, b) => a.delay - b.delay);
 
+  // 追踪 LLM 相关任务的成败（like 的 determineLikeType 和 comment 的 generateComment 都需要 API）
+  let llmCallCount = 0;     // 总共尝试调 LLM 的次数
+  let llmSuccessCount = 0;  // 成功次数
+  let firstErrorMessage = ''; // 第一个失败原因（用于精确定位问题）
+
   // 顺序执行：用 delta 延迟保证每个任务在正确的时间点触发
   let elapsed = 0;
   for (const task of tasks) {
@@ -317,10 +322,14 @@ export async function triggerAIInteraction(post, settings, onError) {
     try {
       if (task.type === 'like') {
         // 先询问 AI 角色是赞同还是阴阳怪气，再执行点赞
+        llmCallCount++;
         const likeType = await determineLikeType(currentPost, task.character, settings);
+        llmSuccessCount++;
         useStore.getState().addLike(post.id, toAuthor(task.character), likeType);
       } else if (task.type === 'comment') {
+        llmCallCount++;
         const text = await generateComment(currentPost, task.character, settings, currentPost.comments);
+        llmSuccessCount++;
         if (!text) continue;
 
         // 写入评论
@@ -338,6 +347,10 @@ export async function triggerAIInteraction(post, settings, onError) {
         }
       }
     } catch (err) {
+      // 记录首个失败原因
+      if (!firstErrorMessage) {
+        firstErrorMessage = err.message || String(err);
+      }
       // 单个任务失败不影响其他任务
       console.error(`[${task.character.name}] ${task.type} 任务失败：`, err.message);
       if (typeof onError === 'function') {
@@ -349,4 +362,13 @@ export async function triggerAIInteraction(post, settings, onError) {
       }
     }
   }
+
+  // 所有任务完成后：如果至少发起过一次 LLM 调用但无一成功，上报具体失败原因
+   if (llmCallCount > 0 && llmSuccessCount === 0 && typeof onError === 'function') {
+     try {
+       onError(new Error(firstErrorMessage || '网络错误：无法连接到 API'));
+     } catch (_) {
+       // 忽略回调本身的错误
+     }
+   }
 }
