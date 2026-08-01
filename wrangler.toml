@@ -1,0 +1,16 @@
+# RoastRing Cloudflare Pages 部署配置
+# 此文件告诉 Cloudflare 如何构建和部署项目
+
+name = "roastring"
+pages_build_output_dir = "dist"
+compatibility_date = "2025-01-01"
+
+# build command 已在 Cloudflare Dashboard 中设置时可不写，
+# 这里提供一个默认值供参考：
+# pages_build_command = "npm run build"
+
+# 环境变量说明（实际值在 Cloudflare Dashboard 中设置）：
+# [vars]
+# API_KEY = ""
+# API_ENDPOINT = "https://api.deepseek.com"
+# API_MODEL = "deepseek-v4-flash"
