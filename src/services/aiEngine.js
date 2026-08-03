@@ -151,7 +151,7 @@ export async function generateReply(post, parentComment, character, settings, co
 
 /**
  * 用户对某条评论做出回复后，AI 角色对用户的回复做出回应。
- * 选 replyProb > 0.3 的角色中随机 1-3 个，按各自概率回复用户。
+ * 被回复的 AI 角色必须回应（100%），同时随机选 0-2 个其他角色加入。
  *
  * @param {Object} post 动态对象
  * @param {Object} userComment 用户刚发的评论（replyTo 指向被回复的评论 id）
@@ -167,17 +167,37 @@ export async function triggerUserCommentReply(post, userComment, settings) {
   const activeCharacters = CHARACTERS.filter((c) => enabledIds.includes(c.id));
   if (activeCharacters.length === 0) return;
 
-  // 仅选 replyProb > 0.3 的角色作为候选（triggerUserCommentReply 内）
-  const candidates = activeCharacters.filter((c) => c.replyProb > 0.3);
-  if (candidates.length === 0) return;
+  // 找到被用户回复的那条评论的作者
+  const parentComment = post.comments.find((c) => c.id === userComment.replyTo);
+  let guaranteedCharacter = null;
+  if (parentComment) {
+    guaranteedCharacter = activeCharacters.find((c) => c.id === parentComment.author.id);
+  }
 
-  // 随机选 1-3 个角色回复用户
-  const count = randInt(1, Math.min(3, candidates.length));
-  const picked = pickRandom(candidates, count);
+  // 被回复的 AI 角色必须回应（100% 概率），排在其他候选之外
+  let otherCandidates = activeCharacters.filter(
+    (c) => c.replyProb > 0.3 && c.id !== (guaranteedCharacter?.id)
+  );
 
-  for (const character of picked) {
-    if (!pickByProbability(character.replyProb)) continue;
+  // 随机选 0-2 个其他角色一起回复
+  const extraCount = randInt(0, Math.min(2, otherCandidates.length));
+  const extraPicked = pickRandom(otherCandidates, extraCount);
 
+  // 构建回复列表：保证角色排第一个，其他角色随机跟后
+  const replyList = [];
+  if (guaranteedCharacter) {
+    replyList.push(guaranteedCharacter);
+  }
+  for (const c of extraPicked) {
+    if (pickByProbability(c.replyProb)) {
+      replyList.push(c);
+    }
+  }
+
+  // 如果没有可回复的角色（用户回复的不是 AI 角色，也没有其他角色满足条件），静默退出
+  if (replyList.length === 0) return;
+
+  for (const character of replyList) {
     // 回复延迟 800-2500ms
     await delay(randInt(800, 2500));
 
