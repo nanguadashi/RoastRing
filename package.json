@@ -1,8 +1,15 @@
 {
   "name": "roastring",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
+  "description": "朋友圈 AI 对骂模拟器 — 练习网上对骂能力的安全沙盒",
+  "license": "MIT",
+  "author": "nanguadashi",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nanguadashi/RoastRing.git"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",
