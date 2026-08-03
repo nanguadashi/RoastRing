@@ -6,17 +6,30 @@ import { testConnection } from '../services/llm';
 import { CHARACTERS } from '../characters';
 import { API_CONFIG } from '../config';
 
+// 缓存信息展示组件
+function CacheInfo() {
+  const info = useStore((s) => s.getCacheInfo)();
+  return (
+    <div className="text-xs text-wechat-subtext space-y-0.5">
+      <p>缓存动态 {info.postCount} 条（上限 {info.maxPosts}），共 {info.commentCount} 条评论</p>
+      <p>占用空间约 {info.cachedSizeKB} KB</p>
+    </div>
+  );
+}
+
 export default function Settings({ open, onClose }) {
   // 从 store 读取 settings 与 actions
   const settings = useStore((s) => s.settings);
   const updateSettings = useStore((s) => s.updateSettings);
   const resetSettings = useStore((s) => s.resetSettings);
   const saveSettings = useStore((s) => s.saveSettings);
+  const clearCache = useStore((s) => s.clearCache);
 
   // draft 状态：编辑中的配置副本，点保存才写入 store
   const [draft, setDraft] = useState(settings);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState(null); // { success, message }
+  const [toastText, setToastText] = useState('');
 
   // 打开时同步当前 settings 到 draft，并清空测试结果
   useEffect(() => {
@@ -57,6 +70,13 @@ export default function Settings({ open, onClose }) {
     // resetSettings 同步更新 store，立即读取最新 settings 同步到 draft
     setDraft(useStore.getState().settings);
     setTestResult(null);
+  };
+
+  // 清除本地缓存
+  const handleClearCache = () => {
+    clearCache();
+    setToastText('本地缓存已清除');
+    setTimeout(() => setToastText(''), 2000);
   };
 
   return (
@@ -248,6 +268,21 @@ export default function Settings({ open, onClose }) {
             />
           </div>
 
+          {/* 本地缓存 */}
+          <div>
+            <label className="block text-[14px] text-wechat-subtext mb-2">
+              本地缓存
+            </label>
+            <CacheInfo />
+            <button
+              type="button"
+              onClick={handleClearCache}
+              className="w-full mt-2 py-2 text-sm text-red-500 bg-red-50 border border-red-200 rounded hover:bg-red-100 transition-colors"
+            >
+              清除本地缓存
+            </button>
+          </div>
+
           {/* 测试连接结果（成功绿色 / 失败红色） */}
           {testResult && (
             <div
@@ -292,6 +327,13 @@ export default function Settings({ open, onClose }) {
           </div>
         </div>
       </div>
+
+      {/* 缓存清除 toast */}
+      {toastText && (
+        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[60] px-4 py-2 bg-black/70 text-white text-sm rounded shadow-lg whitespace-nowrap pointer-events-none">
+          {toastText}
+        </div>
+      )}
     </>
   );
 }
