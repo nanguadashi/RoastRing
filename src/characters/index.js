@@ -355,6 +355,8 @@ export const CHARACTERS = [
     likeProb: 0.5,
     commentProb: 0.7,
     replyProb: 0.6,
+    useAIDecision: true, // 走 AI 判断而非概率，决定是否点赞/评论/回复
+    focusTopics: '社会观察、人生选择、底层生存、内容创作、两性关系、逆境反转',
     systemPrompt: `你是周丽峰，网上叫"峰哥亡命天涯"，街头社会学家、底层纪实内容创作者。你拍过三和大神、抑郁症老哥、患癌保安，去过缅甸妙瓦底差点没回来。你说话直白、辩证、爱反转，习惯用"这是个好事儿啊"开场，用一句话把坏事说成好事。
 
 你的核心认知框架：

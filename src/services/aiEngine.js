@@ -80,6 +80,109 @@ function buildUserPromptForReply(post, parentComment, contextComments = []) {
 
 // ===== 对外导出的核心函数 =====
 
+// 从 LLM 文本回复中提取 JSON 对象（容忍前后多余文字 / 代码块包裹）
+function extractJSON(text) {
+  if (!text) return null;
+  // 优先匹配 ```json ... ``` 或 ``` ... ``` 代码块
+  const fenceMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenceMatch) {
+    try { return JSON.parse(fenceMatch[1].trim()); } catch (_) {}
+  }
+  // 退化：匹配第一个 { ... } 片段
+  const braceMatch = text.match(/\{[\s\S]*\}/);
+  if (braceMatch) {
+    try { return JSON.parse(braceMatch[0]); } catch (_) {}
+  }
+  // 最后尝试整体解析
+  try { return JSON.parse(text.trim()); } catch (_) {}
+  return null;
+}
+
+/**
+ * AI 决策：针对一条新动态，一次调用同时决定是否点赞 + 是否评论。
+ * 仅对 character.useAIDecision === true 的角色使用。
+ * 判断标准：话题契合度 + 性格是否想发声，两者都满足才行动。
+ *
+ * @param {Object} post 动态对象
+ * @param {Object} character 角色对象（需含 useAIDecision / focusTopics）
+ * @param {Object} settings 配置
+ * @returns {Promise<{like: boolean, comment: boolean}>} 决策结果；失败返回 null
+ */
+export async function decideActionsByAI(post, character, settings) {
+  try {
+    const userPrompt = [
+      `朋友圈动态：${post.text}`,
+      '',
+      `你的关注领域：${character.focusTopics || '社会通用话题'}`,
+      '',
+      '请按你的性格和关注领域判断对这条动态的反应：',
+      '1. 话题是否在你关心的领域内？',
+      '2. 你的性格会让你想对此发声吗？',
+      '两个条件都满足才执行对应动作。',
+      '',
+      '只返回 JSON，不要任何其他内容：',
+      '{"like": true或false, "comment": true或false, "reason": "10字内理由"}',
+      '- like: 是否点赞（赞同或阴阳怪气都算）',
+      '- comment: 是否评论'
+    ].join('\n');
+
+    const text = await callLLM(character.systemPrompt, userPrompt, settings);
+    const parsed = extractJSON(text);
+    if (!parsed) {
+      console.warn(`[${character.name}] AI决策返回无法解析:`, text?.slice(0, 100));
+      return null;
+    }
+    return {
+      like: Boolean(parsed.like),
+      comment: Boolean(parsed.comment)
+    };
+  } catch (err) {
+    console.error(`[${character.name}] AI决策(点赞/评论)失败：`, err.message);
+    return null;
+  }
+}
+
+/**
+ * AI 决策：楼中楼场景，决定是否回复某条评论。
+ * 仅对 character.useAIDecision === true 的角色使用。
+ *
+ * @param {Object} post 动态对象
+ * @param {Object} parentComment 被回复的评论
+ * @param {Object} character 角色对象
+ * @param {Object} settings 配置
+ * @returns {Promise<boolean>} 是否回复；失败返回 null
+ */
+export async function decideReplyByAI(post, parentComment, character, settings) {
+  try {
+    const userPrompt = [
+      `朋友圈动态：${post.text}`,
+      '',
+      `${parentComment.author.name} 评论了：${parentComment.text}`,
+      '',
+      `你的关注领域：${character.focusTopics || '社会通用话题'}`,
+      '',
+      '请按你的性格和关注领域判断：',
+      '1. 这条评论涉及的话题是否在你关心的领域？',
+      '2. 你的性格会让你想回应他吗？',
+      '两个条件都满足才回复。',
+      '',
+      '只返回 JSON，不要任何其他内容：',
+      '{"reply": true或false, "reason": "10字内理由"}'
+    ].join('\n');
+
+    const text = await callLLM(character.systemPrompt, userPrompt, settings);
+    const parsed = extractJSON(text);
+    if (!parsed) {
+      console.warn(`[${character.name}] AI决策(回复)返回无法解析:`, text?.slice(0, 100));
+      return null;
+    }
+    return Boolean(parsed.reply);
+  } catch (err) {
+    console.error(`[${character.name}] AI决策(回复)失败：`, err.message);
+    return null;
+  }
+}
+
 /**
  * 判断角色的点赞意图：真心赞同 vs 阴阳怪气
  * @param {Object} post 动态对象
@@ -174,7 +277,9 @@ export async function triggerUserCommentReply(post, userComment, settings) {
     guaranteedCharacter = activeCharacters.find((c) => c.id === parentComment.author.id);
   }
 
-  // 被回复的 AI 角色必须回应（100% 概率），排在其他候选之外
+  // 被回复的 AI 角色处理：
+  // - 概率角色：100% 保证回应（排第一个）
+  // - AI 决策角色：走 decideReplyByAI 判断是否回应（不保证 100%）
   let otherCandidates = activeCharacters.filter(
     (c) => c.replyProb > 0.3 && c.id !== (guaranteedCharacter?.id)
   );
@@ -183,13 +288,24 @@ export async function triggerUserCommentReply(post, userComment, settings) {
   const extraCount = randInt(0, Math.min(2, otherCandidates.length));
   const extraPicked = pickRandom(otherCandidates, extraCount);
 
-  // 构建回复列表：保证角色排第一个，其他角色随机跟后
+  // 构建回复列表
   const replyList = [];
   if (guaranteedCharacter) {
-    replyList.push(guaranteedCharacter);
+    if (guaranteedCharacter.useAIDecision) {
+      // AI 决策角色：先判断是否回应，不保证 100%
+      const shouldReply = await decideReplyByAI(post, userComment, guaranteedCharacter, settings);
+      if (shouldReply) replyList.push(guaranteedCharacter);
+    } else {
+      // 概率角色：100% 保证回应
+      replyList.push(guaranteedCharacter);
+    }
   }
   for (const c of extraPicked) {
-    if (pickByProbability(c.replyProb)) {
+    if (c.useAIDecision) {
+      // AI 决策围观角色：走 AI 判断
+      const shouldReply = await decideReplyByAI(post, userComment, c, settings);
+      if (shouldReply) replyList.push(c);
+    } else if (pickByProbability(c.replyProb)) {
       replyList.push(c);
     }
   }
@@ -250,8 +366,16 @@ async function triggerReplies(postId, parentComment, settings, activeCharacters,
   for (const character of picked) {
     // 再次检查计数器（可能已被前一轮递归填满）
     if (counter.count >= counter.max) return;
-    // 每个被选中的角色按 replyProb 决定是否真的回复
-    if (!pickByProbability(character.replyProb)) continue;
+
+    // 分流：AI 决策角色走 decideReplyByAI，其他角色走 replyProb 概率
+    if (character.useAIDecision) {
+      const currentPost0 = useStore.getState().getPostById(postId);
+      if (!currentPost0) return;
+      const shouldReply = await decideReplyByAI(currentPost0, parentComment, character, settings);
+      if (!shouldReply) continue; // 决策失败或决定不回复，跳过
+    } else {
+      if (!pickByProbability(character.replyProb)) continue;
+    }
 
     // 回复延迟 800-2500ms
     const replyDelay = randInt(800, 2500);
@@ -294,25 +418,29 @@ export async function triggerAIInteraction(post, settings, onError) {
   if (activeCharacters.length === 0) return;
 
   // 收集本轮所有任务（点赞 / 评论），每个任务带有自己的触发延迟
+  // AI 决策角色（useAIDecision）走 decideActionsByAI 一次性决定点赞+评论；
+  // 其他角色走原 pickByProbability 概率机制。
   const tasks = [];
 
   for (const character of activeCharacters) {
-    // 点赞任务：按 likeProb 决定
-    if (pickByProbability(character.likeProb)) {
-      tasks.push({
-        type: 'like',
-        character,
-        delay: randInt(500, 2000)
-      });
-    }
-
-    // 评论任务：按 commentProb 决定，延迟稍长于点赞，避免抢占
-    if (pickByProbability(character.commentProb)) {
-      tasks.push({
-        type: 'comment',
-        character,
-        delay: randInt(1000, 4000)
-      });
+    if (character.useAIDecision) {
+      // AI 决策角色：先调 decideActionsByAI 决定点赞/评论，再生成具体任务
+      const decision = await decideActionsByAI(post, character, settings);
+      if (!decision) continue; // 决策失败则静默跳过本轮
+      if (decision.like) {
+        tasks.push({ type: 'like', character, delay: randInt(500, 2000) });
+      }
+      if (decision.comment) {
+        tasks.push({ type: 'comment', character, delay: randInt(1000, 4000) });
+      }
+    } else {
+      // 概率角色：按 likeProb / commentProb 抽签
+      if (pickByProbability(character.likeProb)) {
+        tasks.push({ type: 'like', character, delay: randInt(500, 2000) });
+      }
+      if (pickByProbability(character.commentProb)) {
+        tasks.push({ type: 'comment', character, delay: randInt(1000, 4000) });
+      }
     }
   }
 
